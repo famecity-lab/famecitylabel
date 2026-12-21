@@ -117,7 +117,15 @@ $('releaseForm').onsubmit=async e=>{e.preventDefault();if(!session||!profile||pr
  const payload={artist_id:artistId,submitted_by:session.user.id,title:$('releaseTitle').value.trim(),release_type:$('releaseType').value,genre:$('releaseGenre').value.trim()||null,release_date:$('releaseDate').value||null,explicit:$('releaseExplicit').value==='Да',status:'На рассмотрении',admin_comment:null,presave_url:null,cover_path:null};
  const {data:rel,error}=await sb.from('releases').insert(payload).select('*').single();if(error)throw error;
  const base=`${session.user.id}/${rel.id}`;const coverPath=await upload(`${base}/cover.${ext(cover)}`,cover);
- const {error:upErr}=await sb.from('releases').update({cover_path:coverPath}).eq('id',rel.id);if(upErr)throw upErr;
+const {data:updatedRelease,error:upErr}=await sb
+  .from('releases')
+  .update({cover_path:coverPath})
+  .eq('id',rel.id)
+  .select('cover_path')
+  .single();
+
+if(upErr) throw new Error('Не удалось сохранить путь обложки: '+upErr.message);
+if(!updatedRelease?.cover_path) throw new Error('Путь обложки остался пустым.');
  for(let i=0;i<trackFiles.length;i++){const t=trackFiles[i],audioPath=await upload(`${base}/track-${String(i+1).padStart(2,'0')}.${ext(t.file)}`,t.file);const {error:te}=await sb.from('tracks').insert({release_id:rel.id,title:t.title,audio_path:audioPath,music_author:$('musicAuthor').value.trim()||null,lyrics_author:$('lyricAuthor').value.trim()||null,track_number:i+1});if(te)throw te;}
  await loadData();$('submitResult').innerHTML=`<div class="statusline"><b>Заявка отправлена.</b><br>Номер заявки: <strong>${esc(rel.release_code||rel.id)}</strong><br><span class="tiny">Сохраните номер для проверки статуса.</span></div>`;e.target.reset();$('trackFields').innerHTML='';trackCount=0;addTrackField();msg('coverCheck','Файл будет проверен перед отправкой.');
  }catch(err){alert('Не удалось отправить релиз: '+(err.message||'ошибка'));}
