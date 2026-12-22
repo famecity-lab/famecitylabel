@@ -153,7 +153,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 <div class="field"><label>Название релиза</label><input id="releaseTitle" required placeholder="Название"></div>
 <div class="field"><label>Артист</label><select id="releaseArtist" required><option value="">Сначала войдите в кабинет</option></select></div>
 <div class="field"><label>Жанр</label><input id="releaseGenre" placeholder="Pop, Rap, Electronic..."></div>
-<div class="field"><label>Дата выхода</label><input id="releaseDate" type="date"></div>
+<div class="field"><label>Дата выхода</label><input id="releaseDate" type="date"><div class="notice">Выбрать дату выхода можно не раньше чем через 5 дней от сегодняшнего дня.</div></div>
 <div class="field"><label>Explicit</label><select id="releaseExplicit"><option>Нет</option><option>Да</option></select></div>
 <div class="field full"><label>Обложка (JPG / PNG, ровно 3000 × 3000)</label><input id="coverFile" type="file" accept="image/png,image/jpeg" required><div class="notice" id="coverCheck">Файл будет проверен перед отправкой.</div></div>
 <div class="field full"><label>Треки</label><div id="trackFields"></div><div class="actions"><button type="button" class="btn light" id="addTrack">+ Добавить трек</button></div><div class="notice">Каждому треку нужны своё название и WAV-файл. Для альбомов можно добавить несколько треков.</div></div>
@@ -231,6 +231,10 @@ async function renderCabinet(){if(!profile)return;$('cabinetWelcome').textConten
  const ownArtistIds=artists.filter(a=>a.owner_id===session.user.id).map(a=>a.id);const mine=releases.filter(r=>ownArtistIds.includes(r.artist_id));
  $('myReleases').innerHTML=mine.length?mine.map(r=>`<div class="item"><div><strong>${esc(r.title)}</strong><small>${esc(r.release_type)} · ${esc(r.release_code||r.id)}</small>${r.admin_comment?`<small>Комментарий: ${esc(r.admin_comment)}</small>`:''}</div><span class="pill">${esc(r.status)}</span></div>`).join(''):'<p class="tiny">У вас пока нет отправленных заявок.</p>';fillArtistSelect();
 }
+function getMinimumReleaseDate(){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()+5);const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`;}
+function updateReleaseDateMinimum(){const field=$('releaseDate');if(!field)return;field.min=getMinimumReleaseDate();if(field.value&&field.value<field.min)field.value='';}
+updateReleaseDateMinimum();
+$('releaseDate').addEventListener('focus',updateReleaseDateMinimum);
 function addTrackField(){trackCount++;const wrap=document.createElement('div');wrap.className='trackrow';wrap.innerHTML=`<div class="form-grid"><div class="field"><label>Название трека ${trackCount}</label><input class="track-title" required placeholder="Название трека"></div><div class="field"><label>WAV-файл</label><input class="track-audio" type="file" accept=".wav,audio/wav,audio/x-wav" required></div></div>`;$('trackFields').appendChild(wrap);}
 addTrackField();$('addTrack').onclick=addTrackField;
 $('releaseType').onchange=e=>{if(e.target.value==='Сингл'){document.querySelectorAll('.trackrow').forEach((x,i)=>{if(i>0)x.remove()});trackCount=1;}};
@@ -241,6 +245,12 @@ $('releaseForm').onsubmit=async e=>{
  e.preventDefault();
  const form=e.currentTarget, submitBtn=form.querySelector('button[type="submit"]'), result=$('submitResult');
  if(!session||!profile||profile.role!=='artist'){alert('Войдите в кабинет артиста.');return;}
+ updateReleaseDateMinimum();
+ const releaseDate=$('releaseDate').value;
+ if(releaseDate&&releaseDate<getMinimumReleaseDate()){
+  alert('Дата выхода должна быть не раньше чем через 5 дней от сегодняшнего дня.');
+  $('releaseDate').value='';$('releaseDate').focus();return;
+ }
  const cover=$('coverFile').files[0],artistId=$('releaseArtist').value;
  if(!cover){alert('Добавьте обложку релиза.');return;}
  if(!artistId){alert('Для аккаунта не назначен артист. Обратитесь к администратору.');return;}
