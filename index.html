@@ -272,7 +272,7 @@ async function renderAdmin(){if(!isAdmin)return;
   const links=await Promise.all(ts.map(async t=>{const u=await signed(t.audio_path,true);return u?`<a href="${u}" target="_blank" rel="noopener">Скачать WAV: ${esc(t.track_number)}. ${esc(t.title)}</a>`:`<small>${esc(t.title)} (файл недоступен)</small>`}));
   const first=ts[0]||{};
   const meta=[r.release_date?`Дата выхода: ${esc(r.release_date)}`:'Дата выхода не указана',r.genre?`Жанр: ${esc(r.genre)}`:'',`Explicit: ${r.explicit?'Да':'Нет'}`,first.music_author?`Музыка: ${esc(first.music_author)}`:'Музыка: не указана',first.lyrics_author?`Текст: ${esc(first.lyrics_author)}`:'Текст: не указан'].filter(Boolean).join(' · ');
-  return `<div class="item"><div style="flex:1;min-width:0"><strong>${esc(r.title)} — ${esc(artistName(r.artist_id))}</strong><small>${esc(r.release_code||r.id)} · ${esc(r.release_type)}</small><small>${meta}</small>${coverBlock}${links.length?`<div class="tiny" style="display:grid;gap:6px;margin:8px 0">${links.join('')}</div>`:'<small>Треки не найдены.</small>'}${r.admin_comment?`<small>Комментарий: ${esc(r.admin_comment)}</small>`:''}</div><div style="display:grid;gap:7px;min-width:190px"><select onchange="setStatus('${r.id}',this.value)">${STATUSES.map(s=>`<option ${r.status===s?'selected':''}>${s}</option>`).join('')}</select><input id="comment-${r.id}" placeholder="Комментарий артисту" value="${esc(r.admin_comment||'')}"><button class="btn light small" onclick="saveComment('${r.id}')">Сохранить комментарий</button></div></div>`;
+  return `<div class="item"><div style="flex:1;min-width:0"><strong>${esc(r.title)} — ${esc(artistName(r.artist_id))}</strong><small>${esc(r.release_code||r.id)} · ${esc(r.release_type)}</small><small>${meta}</small>${coverBlock}${links.length?`<div class="tiny" style="display:grid;gap:6px;margin:8px 0">${links.join('')}</div>`:'<small>Треки не найдены.</small>'}${r.admin_comment?`<small>Комментарий: ${esc(r.admin_comment)}</small>`:''}</div><div style="display:grid;gap:7px;min-width:190px"><select onchange="setStatus('${r.id}',this.value)">${STATUSES.map(s=>`<option ${r.status===s?'selected':''}>${s}</option>`).join('')}</select><input id="comment-${r.id}" placeholder="Комментарий артисту" value="${esc(r.admin_comment||'')}"><button class="btn light small" onclick="saveComment('${r.id}')">Сохранить комментарий</button><button class="btn light small" style="border-color:#f0b5c8;color:#bd286d" onclick="deleteRelease('${r.id}')">Удалить заявку</button></div></div>`;
  }));$('adminReleases').innerHTML=releaseCards.join('')||'<p class="tiny">Заявок пока нет.</p>';
  $('accountList').innerHTML=profiles.filter(p=>p.role==='artist').map(p=>{const a=artists.find(x=>x.owner_id===p.id);return `<div class="item"><div><strong>${esc(a?.stage_name||'Артист')}</strong><small>${esc(p.email)}</small></div><button class="btn light small" onclick="deleteAccount('${p.id}')">Удалить кабинет</button></div>`}).join('')||'<p class="tiny">Созданных кабинетов пока нет.</p>';
  const publishedTracks=tracksData.filter(t=>releases.some(r=>r.id===t.release_id&&r.status==='Выпущен')).sort((a,b)=>String(a.title).localeCompare(String(b.title),'ru'));
@@ -282,6 +282,22 @@ async function renderAdmin(){if(!isAdmin)return;
 }
 window.setStatus=async(id,status)=>{const {error}=await sb.from('releases').update({status}).eq('id',id);if(error)alert(error.message);else await loadData();};
 window.saveComment=async id=>{const admin_comment=$('comment-'+id).value.trim()||null;const {error}=await sb.from('releases').update({admin_comment}).eq('id',id);if(error)alert(error.message);else await loadData();};
+window.deleteRelease=async id=>{
+ if(!isAdmin)return;
+ const release=releases.find(r=>r.id===id);
+ if(!release){alert('Заявка не найдена. Обновите страницу.');return;}
+ const label=release.title||'эту заявку';
+ if(!confirm(`Удалить заявку «${label}»? Это действие удалит её из кабинета артиста и админ-панели. Восстановить заявку через сайт будет нельзя.`))return;
+ const {error}=await sb.from('releases').delete().eq('id',id);
+ if(error){alert('Не удалось удалить заявку: '+error.message+'\n\nДанные не были удалены. Возможно, связанные треки защищены ограничениями базы данных.');return;}
+ const folder=`${release.submitted_by}/${release.id}`;
+ try{
+  const {data:files,error:listError}=await sb.storage.from(BUCKET).list(folder);
+  if(!listError&&files?.length){const paths=files.map(file=>`${folder}/${file.name}`);const {error:removeError}=await sb.storage.from(BUCKET).remove(paths);if(removeError)console.warn('Заявка удалена из базы, но файлы в Storage остались:',removeError);}
+ }catch(storageError){console.warn('Заявка удалена из базы, но файлы не удалось очистить:',storageError);}
+ await loadData();
+ alert('Заявка удалена.');
+};
 window.saveTrackPlays=async id=>{if(!isAdmin)return;const input=$('plays-'+id);const raw=input?.value;if(raw===''||!Number.isSafeInteger(Number(raw))||Number(raw)<0){alert('Введите целое число от 0 и выше.');return;}const {error}=await sb.from('track_stats').upsert({track_id:id,total_plays:Number(raw),updated_at:new Date().toISOString()},{onConflict:'track_id'});if(error){alert('Не удалось сохранить статистику: '+error.message);return;}await renderTopTracks();await renderAdmin();alert('Количество прослушиваний сохранено.');};
 window.deleteArtist=async id=>{if(!confirm('Удалить артиста?'))return;const {error}=await sb.from('artists').delete().eq('id',id);if(error)alert('Не удалось удалить артиста: '+error.message);else await loadData();};
 window.deletePresave=async id=>{if(!confirm('Удалить Pre-save ссылку?'))return;const {error}=await sb.from('presaves').delete().eq('id',id);if(error)alert(error.message);else await loadData();};
