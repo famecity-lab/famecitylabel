@@ -162,7 +162,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 <section class="page" id="page-releases"><div class="eyebrow">CATALOGUE</div><h1 class="section-title">ВСЕ РЕЛИЗЫ.</h1><div id="releaseList" class="cards"></div></section>
 <section class="page" id="page-status"><div class="eyebrow">RELEASE TRACKING</div><h1 class="section-title">СТАТУС ТРЕКА.</h1><p class="muted">Введите номер заявки, полученный после отправки релиза.</p><div class="panel"><div class="field"><label>Номер заявки</label><input id="statusId" placeholder="Например, FC-123456"></div><div class="actions"><button class="btn" id="checkStatus">ПРОВЕРИТЬ</button></div><div id="statusResult"></div></div></section>
 <section class="page" id="page-presave"><div class="eyebrow">SAVE IT BEFORE RELEASE</div><h1 class="section-title">PRE-SAVE.</h1><p class="muted">Ссылки на предварительное сохранение будущих релизов.</p><div id="presaveList" class="cards"></div></section>
-<section class="page" id="page-cabinet"><div class="eyebrow">PERSONAL ACCOUNT</div><h1 class="section-title">МОЙ КАБИНЕТ.</h1><p class="muted" id="cabinetWelcome"></p><div class="panel"><h3>Мои заявки</h3><div id="myReleases" class="cards"></div></div><div class="actions"><button class="btn light" id="memberLogout">ВЫЙТИ ИЗ КАБИНЕТА</button></div></section>
+<section class="page" id="page-cabinet"><div class="eyebrow">PERSONAL ACCOUNT</div><h1 class="section-title">МОЙ КАБИНЕТ.</h1><p class="muted" id="cabinetWelcome"></p><div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h3 style="margin:0">Уведомления</h3><span class="pill" id="notificationCount">0 новых</span></div><div id="myNotifications" class="cards" style="margin-top:14px"><p class="tiny">Загрузка уведомлений…</p></div></div><div class="panel"><h3>Мои заявки</h3><div id="myReleases" class="cards"></div></div><div class="actions"><button class="btn light" id="memberLogout">ВЫЙТИ ИЗ КАБИНЕТА</button></div></section>
 <section class="page" id="page-admin"><div class="eyebrow">CONTROL ROOM</div><h1 class="section-title">ADMIN PANEL.</h1><div id="adminLogin" class="panel"><p>Вход администратора</p><form id="loginForm"><div class="form-grid"><div class="field"><label>Email администратора</label><input id="login" type="email" required autocomplete="username"></div><div class="field"><label>Пароль</label><input id="password" type="password" required autocomplete="current-password"></div></div><div class="actions"><button class="btn">ВОЙТИ →</button></div><p id="loginError" class="notice"></p></form></div>
 <div id="adminArea" class="hidden"><div class="admin-head"><b>Панель управления</b><button class="btn light small" id="logout">Выйти</button></div>
 <div class="panel"><h3>Добавить артиста</h3><div class="form-grid"><div class="field"><label>Имя артиста</label><input id="newArtistName"></div><div class="field"><label>Фото</label><input id="newArtistPhoto" type="file" accept="image/*"></div><div class="field full"><label>Описание</label><textarea id="newArtistBio"></textarea></div></div><div class="actions"><button class="btn" id="addArtist">ДОБАВИТЬ АРТИСТА</button></div><div id="adminArtists" class="cards"></div></div>
@@ -227,7 +227,17 @@ function renderReleases(){const pub=releases.filter(r=>r.status==='Выпуще�
 function artistName(id){return artists.find(a=>a.id===id)?.stage_name||'Артист';}
 function renderPresaves(){$('presaveList').innerHTML=presaves.length?presaves.map(p=>`<div class="item"><strong>${esc(p.title)}</strong><a class="btn small" href="${esc(p.url)}" target="_blank" rel="noopener">PRE-SAVE ↗</a></div>`).join(''):'<div class="empty">Ссылки Pre-save пока не добавлены.</div>';}
 function fillArtistSelect(){const mine=artists.filter(a=>a.owner_id===session?.user?.id);$('releaseArtist').innerHTML=mine.length?mine.map(a=>`<option value="${a.id}">${esc(a.stage_name)}</option>`).join(''):'<option value="">Для вашего аккаунта ещё не назначен артист</option>';}
-async function renderCabinet(){if(!profile)return;$('cabinetWelcome').textContent=`Добро пожаловать, ${profile.email}. Здесь отображаются ваши заявки.`;
+async function renderNotifications(){
+ if(!profile||isAdmin)return;
+ const el=$('myNotifications');
+ const {data,error}=await sb.from('notifications').select('id,title,message,type,is_read,created_at,release_id').eq('user_id',session.user.id).order('created_at',{ascending:false}).limit(50);
+ if(error){el.innerHTML='<p class="tiny">Не удалось загрузить уведомления. Проверьте настройку уведомлений в Supabase.</p>';$('notificationCount').textContent='ошибка';console.error('NOTIFICATIONS:',error);return;}
+ const rows=data||[], unread=rows.filter(n=>!n.is_read).length;
+ $('notificationCount').textContent=`${unread} новых`;
+ el.innerHTML=rows.length?rows.map(n=>`<div class="item" style="${n.is_read?'opacity:.72':'border-left:3px solid #e65a9c'}"><div style="min-width:0;flex:1"><strong>${esc(n.title)}</strong><small>${esc(n.message)}</small><small>${new Date(n.created_at).toLocaleString('ru-RU')}</small></div>${!n.is_read?`<button class="btn light small" onclick="markNotificationRead('${n.id}')">Прочитано</button>`:'<span class="pill">Прочитано</span>'}</div>`).join(''):'<p class="tiny">Пока уведомлений нет. Здесь появятся новости о проверке и выпуске ваших релизов.</p>';
+}
+window.markNotificationRead=async id=>{if(!session||isAdmin)return;const {error}=await sb.from('notifications').update({is_read:true}).eq('id',id).eq('user_id',session.user.id);if(error){alert('Не удалось отметить уведомление: '+error.message);return;}await renderNotifications();};
+async function renderCabinet(){if(!profile)return;await renderNotifications();$('cabinetWelcome').textContent=`Добро пожаловать, ${profile.email}. Здесь отображаются ваши заявки.`;
  const ownArtistIds=artists.filter(a=>a.owner_id===session.user.id).map(a=>a.id);const mine=releases.filter(r=>ownArtistIds.includes(r.artist_id));
  $('myReleases').innerHTML=mine.length?mine.map(r=>`<div class="item"><div><strong>${esc(r.title)}</strong><small>${esc(r.release_type)} · ${esc(r.release_code||r.id)}</small>${r.admin_comment?`<small>Комментарий: ${esc(r.admin_comment)}</small>`:''}</div><span class="pill">${esc(r.status)}</span></div>`).join(''):'<p class="tiny">У вас пока нет отправленных заявок.</p>';fillArtistSelect();
 }
@@ -308,8 +318,43 @@ async function renderAdmin(){if(!isAdmin)return;
  $('topTrackAdmin').innerHTML=publishedTracks.length?publishedTracks.map(t=>{const rel=releases.find(r=>r.id===t.release_id);return `<div class="plays-admin-row"><div class="plays-admin-meta"><strong>${esc(t.title)}</strong><small>${esc(artistName(rel.artist_id))} · ${esc(rel.title)}</small></div><div class="plays-editor"><input id="plays-${t.id}" type="number" min="0" step="1" inputmode="numeric" value="${Number(playMap.get(t.id)||0)}" aria-label="Количество прослушиваний"><button class="btn light small" onclick="saveTrackPlays('${t.id}')">Сохранить</button></div></div>`}).join(''):'<p class="tiny">Опубликованных треков пока нет.</p>';
  $('adminPresaves').innerHTML=presaves.map(p=>`<div class="item"><div><strong>${esc(p.title)}</strong><small>${esc(p.url)}</small></div><button class="btn light small" onclick="deletePresave('${p.id}')">Удалить</button></div>`).join('')||'<p class="tiny">Ссылок пока нет.</p>';
 }
-window.setStatus=async(id,status)=>{const {error}=await sb.from('releases').update({status}).eq('id',id);if(error)alert(error.message);else await loadData();};
-window.saveComment=async id=>{const admin_comment=$('comment-'+id).value.trim()||null;const {error}=await sb.from('releases').update({admin_comment}).eq('id',id);if(error)alert(error.message);else await loadData();};
+async function createArtistNotification(release,title,message,type='status'){
+ const artist=artists.find(a=>a.id===release.artist_id);
+ const userId=release.submitted_by||artist?.owner_id;
+ if(!userId)return {error:new Error('Не найден аккаунт артиста для уведомления.')};
+ return await sb.from('notifications').insert({user_id:userId,release_id:release.id,title,message,type});
+}
+window.setStatus=async(id,status)=>{
+ if(!isAdmin)return;
+ const release=releases.find(r=>r.id===id);
+ if(!release){alert('Заявка не найдена. Обновите страницу.');return;}
+ if(release.status===status)return;
+ const {error}=await sb.from('releases').update({status}).eq('id',id);
+ if(error){alert(error.message);return;}
+ const messages={
+  'На рассмотрении':'Ваша заявка принята и ожидает рассмотрения.',
+  'На модерации':'Ваш релиз проходит модерацию. Мы проверяем материалы.',
+  'Одобрен':'Ваш релиз одобрен. Команда FAME CITY подготовит его к отправке на площадки.',
+  'Отклонён':'По вашей заявке принято решение об отказе. Проверьте комментарий администратора в кабинете.',
+  'Запланирован':'Ваш релиз запланирован к выпуску.',
+  'Отправлен на площадки':'Ваш релиз отправлен на музыкальные площадки.',
+  'Выпущен':'Поздравляем! Ваш релиз опубликован.'
+ };
+ const notice=await createArtistNotification({...release,status},'Изменился статус релиза: '+status,messages[status]||('Новый статус вашего релиза: '+status));
+ await loadData();
+ if(notice.error)alert('Статус обновлён, но уведомление не отправилось: '+notice.error.message+' Проверьте SQL-настройку уведомлений.');
+};
+window.saveComment=async id=>{
+ if(!isAdmin)return;
+ const release=releases.find(r=>r.id===id);
+ const admin_comment=$('comment-'+id).value.trim()||null;
+ const {error}=await sb.from('releases').update({admin_comment}).eq('id',id);
+ if(error){alert(error.message);return;}
+ let notice={error:null};
+ if(release&&admin_comment&&admin_comment!==(release.admin_comment||''))notice=await createArtistNotification(release,'Комментарий администратора',`К релизу «${release.title}» добавлен комментарий. Откройте свои заявки в личном кабинете.`,'comment');
+ await loadData();
+ if(notice.error)alert('Комментарий сохранён, но уведомление не отправилось: '+notice.error.message+' Проверьте SQL-настройку уведомлений.');
+};
 window.deleteAllUnreleased=async()=>{
  if(!isAdmin)return;
  const pending=releases.filter(r=>r.status!=='Выпущен');
