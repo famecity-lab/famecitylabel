@@ -148,7 +148,7 @@ button,.founder-telegram{touch-action:manipulation}
 <section class="page" id="page-admin"><div class="eyebrow">CONTROL ROOM</div><h1 class="section-title">ADMIN PANEL.</h1><div id="adminLogin" class="panel"><p>Вход администратора</p><form id="loginForm"><div class="form-grid"><div class="field"><label>Email администратора</label><input id="login" type="email" required autocomplete="username"></div><div class="field"><label>Пароль</label><input id="password" type="password" required autocomplete="current-password"></div></div><div class="actions"><button class="btn">ВОЙТИ →</button></div><p id="loginError" class="notice"></p></form></div>
 <div id="adminArea" class="hidden"><div class="admin-head"><b>Панель управления</b><button class="btn light small" id="logout">Выйти</button></div>
 <div class="panel"><h3>Добавить артиста</h3><div class="form-grid"><div class="field"><label>Имя артиста</label><input id="newArtistName"></div><div class="field"><label>Фото</label><input id="newArtistPhoto" type="file" accept="image/*"></div><div class="field full"><label>Описание</label><textarea id="newArtistBio"></textarea></div></div><div class="actions"><button class="btn" id="addArtist">ДОБАВИТЬ АРТИСТА</button></div><div id="adminArtists" class="cards"></div></div>
-<div class="panel"><h3>Заявки и статусы</h3><div id="adminReleases" class="cards"></div></div>
+<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px"><h3 style="margin:0">Заявки и статусы</h3><button class="btn light small" id="deleteAllUnreleasedBtn" type="button" onclick="deleteAllUnreleased()" style="border-color:#d98aa8;color:#ad245d">УДАЛИТЬ ВСЕ НЕВЫПУЩЕННЫЕ</button></div><p class="tiny" style="margin:0 0 14px">Кнопка удаляет только заявки со статусом, отличным от «Выпущен». Опубликованные релизы останутся.</p><div id="adminReleases" class="cards"></div></div>
 <div class="panel"><h3>TOP TRACKS — прослушивания</h3><p class="tiny">Вводите общее количество прослушиваний из отчётов музыкальных площадок. В рейтинг попадают только релизы со статусом «Выпущен».</p><div id="topTrackAdmin"><p class="tiny">Загрузка треков…</p></div></div>
 <div class="panel"><h3>Создать личный кабинет</h3><p class="tiny">Создайте постоянный аккаунт артиста. Передайте ему email и временный пароль; пароль можно сменить позже.</p><div class="form-grid"><div class="field"><label>Имя артиста</label><input id="accountName" placeholder="Имя артиста"></div><div class="field"><label>Email артиста</label><input id="accountUsername" type="email" placeholder="artist@example.com"></div><div class="field"><label>Временный пароль</label><input id="accountPassword" type="password" placeholder="Минимум 8 символов"></div></div><div class="actions"><button class="btn" id="createAccount">СОЗДАТЬ КАБИНЕТ</button></div><div id="accountList" class="cards"></div></div>
 <div class="panel"><h3>Ссылки Pre-save</h3><div class="form-grid"><div class="field"><label>Название релиза</label><input id="preTitle"></div><div class="field"><label>Ссылка</label><input id="preUrl" type="url" placeholder="https://..."></div></div><div class="actions"><button class="btn" id="addPresave">СОХРАНИТЬ ССЫЛКУ</button></div><div id="adminPresaves" class="cards"></div></div>
@@ -282,6 +282,40 @@ async function renderAdmin(){if(!isAdmin)return;
 }
 window.setStatus=async(id,status)=>{const {error}=await sb.from('releases').update({status}).eq('id',id);if(error)alert(error.message);else await loadData();};
 window.saveComment=async id=>{const admin_comment=$('comment-'+id).value.trim()||null;const {error}=await sb.from('releases').update({admin_comment}).eq('id',id);if(error)alert(error.message);else await loadData();};
+window.deleteAllUnreleased=async()=>{
+ if(!isAdmin)return;
+ const pending=releases.filter(r=>r.status!=='Выпущен');
+ if(!pending.length){alert('Невыпущенных заявок нет. Опубликованные релизы не затрагиваются.');return;}
+ const count=pending.length;
+ if(!confirm(`Удалить ВСЕ ${count} невыпущенных заявок? Будут удалены заявки со всеми статусами, кроме «Выпущен». Опубликованные релизы останутся. Это действие нельзя отменить.`))return;
+ const button=$('deleteAllUnreleasedBtn');
+ if(button){button.disabled=true;button.textContent='УДАЛЕНИЕ…';}
+ let deleted=0;
+ for(const release of pending){
+  const {error}=await sb.from('releases').delete().eq('id',release.id);
+  if(error){
+   if(button){button.disabled=false;button.textContent='УДАЛИТЬ ВСЕ НЕВЫПУЩЕННЫЕ';}
+   await loadData();
+   alert(`Удалено заявок: ${deleted} из ${count}. Остановлено из-за ошибки: ${error.message}`);
+   return;
+  }
+  deleted++;
+  const folder=release.submitted_by&&release.id?`${release.submitted_by}/${release.id}`:'';
+  if(folder){
+   try{
+    const {data:files,error:listError}=await sb.storage.from(BUCKET).list(folder);
+    if(!listError&&files?.length){
+     const paths=files.map(file=>`${folder}/${file.name}`);
+     const {error:removeError}=await sb.storage.from(BUCKET).remove(paths);
+     if(removeError)console.warn('Заявка удалена из базы, но файлы остались:',removeError);
+    }
+   }catch(storageError){console.warn('Заявка удалена из базы, но файлы не удалось очистить:',storageError);}
+  }
+ }
+ await loadData();
+ alert(`Готово! Удалено невыпущенных заявок: ${deleted}. Опубликованные релизы сохранены.`);
+};
+
 window.deleteRelease=async id=>{
  if(!isAdmin)return;
  const release=releases.find(r=>r.id===id);
